@@ -38,7 +38,6 @@
     <section class="metrics-panel">
       <div class="panel-title">Session Metrics</div>
       <div class="meta-strip"><span id="liveLabel">Live stream: Estimated/Stabilizing</span></div>
-      <div class="meta-strip"><span id="backendActiveLabel">Active backend: --</span></div>
       <div class="card-grid">
         <article class="metric-card" id="cardHr">
           <h3>Heart Rate</h3>
@@ -99,7 +98,6 @@
       confidence: document.getElementById("confidenceValue"),
       confidenceReason: document.getElementById("confidenceReason"),
       liveLabel: document.getElementById("liveLabel"),
-      backendActiveLabel: document.getElementById("backendActiveLabel"),
       scorecard: document.getElementById("finalScorecard"),
       startBtn: document.getElementById("startBtn"),
       restartBtn: document.getElementById("restartBtn"),
@@ -159,13 +157,7 @@
       });
     }
 
-    function updateBackendBadge(msg) {
-      const active = msg && msg.backend_mode ? msg.backend_mode : "--";
-      elements.backendActiveLabel.textContent = `Active backend: ${active}`;
-    }
-
     function setMetrics(msg) {
-      updateBackendBadge(msg);
       elements.hr.textContent = formatValue(msg.heart_rate_bpm, 1);
       elements.rmssd.textContent = formatValue(msg.rmssd_ms, 1);
       elements.sdnn.textContent = formatValue(msg.sdnn_ms, 1);
@@ -198,7 +190,6 @@
     }
 
     function setFrame(msg) {
-      updateBackendBadge(msg);
       elements.state.textContent = msg.state || "--";
       elements.prompt.textContent = msg.position_prompt || "";
       elements.eye.textContent = `Eye distance: ${formatValue(msg.eye_distance_px, 1)} px`;
@@ -255,7 +246,6 @@
       elements.prompt.textContent = "Connecting to backend...";
       elements.state.textContent = "PREPARE";
       elements.liveLabel.textContent = "Live stream: Estimated/Stabilizing";
-      elements.backendActiveLabel.textContent = "Active backend: --";
       chart.data.labels = [];
       chart.data.datasets[0].data = [];
       chart.update();
@@ -289,13 +279,11 @@
           setMetrics(msg);
         }
         if (msg.type === "validation_status") {
-          updateBackendBadge(msg);
           elements.state.textContent = msg.state || "VALIDATING";
           elements.prompt.textContent = msg.position_prompt || "Validating Final Report...";
           elements.liveLabel.textContent = "Batch mode: Validating Final Report";
         }
         if (msg.type === "summary_report") {
-          updateBackendBadge(msg);
           completed = true;
           showSummary(msg);
           ws.close();
