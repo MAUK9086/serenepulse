@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SerenePulse Live</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="app-grid">
+    <section class="video-panel">
+      <div class="panel-title">Live Camera</div>
+      <div class="video-wrap">
+        <img id="videoFeed" alt="Live stream" />
+        <svg class="silhouette" viewBox="0 0 300 300" aria-hidden="true">
+          <g fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="4">
+            <ellipse cx="150" cy="145" rx="78" ry="98"></ellipse>
+            <path d="M122 126 q12 -10 24 0"></path>
+            <path d="M154 126 q12 -10 24 0"></path>
+            <path d="M134 178 q16 16 32 0"></path>
+          </g>
+        </svg>
+      </div>
+      <div class="status-row">
+        <span id="stateBadge" class="badge">POSITIONING</span>
+        <button id="startBtn" class="start-btn" type="button">Start Session</button>
+        <button id="restartBtn" class="restart-btn" type="button">Restart Session</button>
+        <span id="positionPrompt">Waiting for face...</span>
+        <span id="eyeDistance">Eye distance: -- px</span>
+      </div>
+      <div class="progress-wrap">
+        <div id="sessionProgress" class="progress-bar"></div>
+      </div>
+      <div class="progress-text" id="progressText">Session time: 0.0s / 60.0s</div>
+    </section>
+
+    <section class="metrics-panel">
+      <div class="panel-title">Session Metrics</div>
+      <div class="meta-strip"><span id="liveLabel">Live stream: Estimated/Stabilizing</span></div>
+      <div class="meta-strip"><span id="backendActiveLabel">Active backend: --</span></div>
+      <div class="card-grid">
+        <article class="metric-card" id="cardHr">
+          <h3>Heart Rate</h3>
+          <p id="hrValue">--</p>
+          <small>BPM</small>
+          <div class="metric-tip">Typical resting: about 50-100 BPM</div>
+        </article>
+        <article class="metric-card" id="cardRmssd">
+          <h3>RMSSD</h3>
+          <p id="rmssdValue">--</p>
+          <small>ms</small>
+          <div class="metric-tip">Higher often reflects stronger parasympathetic activity (roughly 20-70 ms in many adults)</div>
+        </article>
+        <article class="metric-card" id="cardSdnn">
+          <h3>SDNN</h3>
+          <p id="sdnnValue">--</p>
+          <small>ms</small>
+          <div class="metric-tip">Short resting windows often fall around 20-80 ms</div>
+        </article>
+        <article class="metric-card" id="cardBsi">
+          <h3>Stress Index</h3>
+          <p id="bsiValue">--</p>
+          <small>Baevsky SI</small>
+          <div class="metric-tip">Lower is generally calmer; compare trends within the same user/session setup</div>
+        </article>
+      </div>
+      <div class="meta-strip">
+        <span>LF/HF: <strong id="lfhfValue">--</strong></span>
+        <span>Coherence: <strong id="coherenceValue">--</strong></span>
+        <span>Signal Quality: <strong id="signalQualityValue">--</strong></span>
+        <span>Confidence: <strong id="confidenceValue">--</strong></span>
+      </div>
+      <div class="meta-strip"><span id="confidenceReason">Confidence factors: --</span></div>
+      <div id="finalScorecard" class="scorecard hidden"></div>
+    </section>
+
+    <section class="chart-panel">
+      <div class="panel-title">Filtered Pulse (Last 3 Seconds)</div>
+      <canvas id="pulseChart"></canvas>
+    </section>
+  </div>
+
+  <script>
+    const elements = {
+      video: document.getElementById("videoFeed"),
+      state: document.getElementById("stateBadge"),
+      prompt: document.getElementById("positionPrompt"),
+      eye: document.getElementById("eyeDistance"),
+      progress: document.getElementById("sessionProgress"),
+      progressText: document.getElementById("progressText"),
+      hr: document.getElementById("hrValue"),
+      rmssd: document.getElementById("rmssdValue"),
+      sdnn: document.getElementById("sdnnValue"),
+      bsi: document.getElementById("bsiValue"),
+      lfhf: document.getElementById("lfhfValue"),
+      coherence: document.getElementById("coherenceValue"),
+      signalQuality: document.getElementById("signalQualityValue"),
+      confidence: document.getElementById("confidenceValue"),
+      confidenceReason: document.getElementById("confidenceReason"),
+      liveLabel: document.getElementById("liveLabel"),
+      backendActiveLabel: document.getElementById("backendActiveLabel"),
+      scorecard: document.getElementById("finalScorecard"),
+      startBtn: document.getElementById("startBtn"),
+      restartBtn: document.getElementById("restartBtn"),
+      cards: [
+        document.getElementById("cardHr"),
+        document.getElementById("cardRmssd"),
+        document.getElementById("cardSdnn"),
+        document.getElementById("cardBsi")
+      ]
+    };
+
+    const chart = new Chart(document.getElementById("pulseChart"), {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [{
+          data: [],
+          borderColor: "#34d399",
+          borderWidth: 2,
+          fill: false,
+          pointRadius: 0,
+          tension: 0.35
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 260 },
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { display: false },
+          y: {
+            grid: { color: "rgba(255,255,255,0.08)" },
+            ticks: { color: "#9fb3c8" },
+            title: {
+              display: true,
+              text: "Normalized Pulse Amplitude (a.u.)",
+              color: "#9fb3c8"
+            }
+          }
+        }
+      }
+    });
+
+    function formatValue(value, decimals = 3) {
+      if (typeof value !== "number" || Number.isNaN(value) || !Number.isFinite(value)) return "--";
+      return value.toFixed(decimals);
+    }
+
+    function applyConfidenceTheme(label) {
+      let cls = "conf-low";
+      if (label === "High") cls = "conf-high";
+      else if (label === "Medium") cls = "conf-medium";
+      elements.cards.forEach(card => {
+        card.classList.remove("conf-high", "conf-medium", "conf-low");
+        card.classList.add(cls);
+      });
+    }
+
+    function updateBackendBadge(msg) {
+      const active = msg && msg.backend_mode ? msg.backend_mode : "--";
+      elements.backendActiveLabel.textContent = `Active backend: ${active}`;
+    }
+
+    function setMetrics(msg) {
+      updateBackendBadge(msg);
+      elements.hr.textContent = formatValue(msg.heart_rate_bpm, 1);
+      elements.rmssd.textContent = formatValue(msg.rmssd_ms, 1);
+      elements.sdnn.textContent = formatValue(msg.sdnn_ms, 1);
+      elements.bsi.textContent = formatValue(msg.baevsky_stress_index, 5);
+      elements.lfhf.textContent = formatValue(msg.lf_hf_ratio, 3);
+      elements.coherence.textContent = formatValue(msg.heart_coherence, 3);
+      elements.signalQuality.textContent = formatValue(msg.signal_quality_score, 2);
+      elements.confidence.textContent = msg.confidence_label || "--";
+      elements.confidenceReason.textContent = `Confidence factors: ${msg.confidence_reason || "--"}`;
+      if (msg.metric_scope === "live_estimate") {
+        elements.liveLabel.textContent = "Live stream: Estimated/Stabilizing";
+      }
+      applyConfidenceTheme(msg.confidence_label || "Low");
+
+      if (msg.metrics_ready === false) {
+        if (msg.metric_message) {
+          elements.prompt.textContent = msg.metric_message;
+        } else {
+          elements.prompt.textContent = `Collecting stable beats... (${msg.ibi_count || 0} IBI)`;
+        }
+      } else if ((msg.metric_status === "error" || msg.metric_status === "warning") && msg.metric_message) {
+        elements.prompt.textContent = msg.metric_message;
+      }
+
+      if (Array.isArray(msg.pulse_window)) {
+        chart.data.labels = msg.pulse_window.map((_, i) => i);
+        chart.data.datasets[0].data = msg.pulse_window;
+        chart.update();
+      }
+    }
+
+    function setFrame(msg) {
+      updateBackendBadge(msg);
+      elements.state.textContent = msg.state || "--";
+      elements.prompt.textContent = msg.position_prompt || "";
+      elements.eye.textContent = `Eye distance: ${formatValue(msg.eye_distance_px, 1)} px`;
+      elements.progress.style.width = `${Math.max(0, Math.min(100, (msg.progress || 0) * 100))}%`;
+      const elapsed = typeof msg.elapsed_sec === "number" && Number.isFinite(msg.elapsed_sec) ? msg.elapsed_sec : 0;
+      elements.progressText.textContent = `Session time: ${elapsed.toFixed(1)}s / 60.0s`;
+
+      if (msg.frame_jpeg) {
+        elements.video.src = `data:image/jpeg;base64,${msg.frame_jpeg}`;
+      }
+    }
+
+    function showSummary(report) {
+      const m = report.final_metrics || {};
+
+      if (Array.isArray(m.pulse_full) && m.pulse_full.length > 0) {
+        chart.data.labels = m.pulse_full.map((_, i) => i);
+        chart.data.datasets[0].data = m.pulse_full;
+        chart.update();
+      }
+
+      elements.scorecard.classList.remove("hidden");
+      elements.scorecard.innerHTML = `
+        <h3>Final Validated Metrics</h3>
+        <p><strong>Mode:</strong> ${m.window_mode || "paper_non_overlapping_10s"}</p>
+        <p><strong>Accepted Windows:</strong> ${m.accepted_window_count ?? m.window_count ?? "--"}</p>
+        <p><strong>Discarded Windows:</strong> ${m.discarded_window_count ?? "--"}</p>
+        <p><strong>HR:</strong> ${formatValue(m.heart_rate_bpm, 1)} BPM</p>
+        <p><strong>RMSSD:</strong> ${formatValue(m.rmssd_ms, 1)} ms</p>
+        <p><strong>SDNN:</strong> ${formatValue(m.sdnn_ms, 1)} ms</p>
+        <p><strong>LF/HF:</strong> ${formatValue(m.lf_hf_ratio, 3)}</p>
+        <p><strong>Stress (BSI):</strong> ${formatValue(m.baevsky_stress_index, 5)}</p>
+        <p><strong>Heart Coherence:</strong> ${formatValue(m.heart_coherence, 3)}</p>
+        <p><strong>Signal Quality:</strong> ${formatValue(m.signal_quality_score, 2)}</p>
+        <p><strong>Final Confidence:</strong> ${m.final_confidence_label || m.confidence_label || "--"} (${formatValue(m.final_confidence_score, 2)})</p>
+        <p><strong>Full-session BPM Agreement:</strong> ${formatValue(m.final_bpm_agreement_relative_diff, 3)}</p>
+        <p><strong>Confidence Factors:</strong> ${m.confidence_reason || "--"}</p>
+        <p><strong>Metric Status:</strong> ${m.metric_status || "unknown"}</p>
+        <p><strong>Details:</strong> ${m.metric_message || "Metrics computed from the best available signal window."}</p>
+        <p><strong>Diagnostics:</strong> ${m.diagnostics_path || "--"}</p>
+      `;
+    }
+
+    let ws = null;
+    let completed = false;
+    let pendingRestart = false;
+
+    function resetUiForNewSession() {
+      completed = false;
+      elements.scorecard.classList.add("hidden");
+      elements.scorecard.innerHTML = "";
+      elements.progress.style.width = "0%";
+      elements.progressText.textContent = "Session time: 0.0s / 60.0s";
+      elements.prompt.textContent = "Connecting to backend...";
+      elements.state.textContent = "PREPARE";
+      elements.liveLabel.textContent = "Live stream: Estimated/Stabilizing";
+      elements.backendActiveLabel.textContent = "Active backend: --";
+      chart.data.labels = [];
+      chart.data.datasets[0].data = [];
+      chart.update();
+    }
+
+    function connectSession() {
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+
+      resetUiForNewSession();
+      elements.startBtn.disabled = true;
+      elements.restartBtn.disabled = false;
+      elements.startBtn.textContent = "Session Running";
+
+      const scheme = window.location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(
+        `${scheme}://${window.location.host}/ws/session?ica_mode=auto`
+      );
+
+      ws.onopen = () => {
+        elements.prompt.textContent = "Session started. Keep steady.";
+      };
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "frame_update") {
+          setFrame(msg);
+        }
+        if (msg.type === "metrics_update") {
+          setMetrics(msg);
+        }
+        if (msg.type === "validation_status") {
+          updateBackendBadge(msg);
+          elements.state.textContent = msg.state || "VALIDATING";
+          elements.prompt.textContent = msg.position_prompt || "Validating Final Report...";
+          elements.liveLabel.textContent = "Batch mode: Validating Final Report";
+        }
+        if (msg.type === "summary_report") {
+          updateBackendBadge(msg);
+          completed = true;
+          showSummary(msg);
+          ws.close();
+        }
+      };
+
+      ws.onerror = () => {
+        elements.prompt.textContent = "WebSocket connection failed. Check backend terminal.";
+      };
+
+      ws.onclose = () => {
+        if (pendingRestart) {
+          pendingRestart = false;
+          connectSession();
+          return;
+        }
+
+        elements.startBtn.disabled = false;
+        elements.startBtn.textContent = "Start Session";
+        if (completed) {
+          elements.prompt.textContent = "Session completed.";
+        } else {
+          elements.prompt.textContent = "Session ended before completion.";
+        }
+      };
+    }
+
+    function restartSession() {
+      completed = false;
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        pendingRestart = true;
+        ws.close();
+        return;
+      }
+      connectSession();
+    }
+
+    elements.startBtn.addEventListener("click", connectSession);
+    elements.restartBtn.addEventListener("click", restartSession);
+  </script>
+</body>
+</html>

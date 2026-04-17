@@ -1,0 +1,32 @@
+__pycache__/
+*.py[cod]
+*.log
+*.mat
+.idea
+preprocess
+preprocessed
+store_model
+store_physnet_model
+PreprocessedData
+PreTrainedModels
+runs
+temp
+facial_region_test.py
+interp_test.py
+debug_utils.py
+multi_test.py
+neural_methods/trainer/PhysnetTrainer_backup.py
+debug_utils_physnet.py
+test.yaml
+*.out
+
+# Local Python environment (keep locally, never commit)
+venv_rppg/
+
+# Runtime output folders
+results/
+diagnostics/
+models/
+
+# Python caches
+**/__pycache__/
