@@ -75,7 +75,7 @@
     </section>
 
     <section class="chart-panel">
-      <div class="panel-title">Filtered Pulse (Last 3 Seconds)</div>
+      <div class="panel-title" id="chartTitle">Filtered Pulse (Last 3 Seconds)</div>
       <canvas id="pulseChart"></canvas>
     </section>
   </div>
@@ -98,6 +98,7 @@
       confidence: document.getElementById("confidenceValue"),
       confidenceReason: document.getElementById("confidenceReason"),
       liveLabel: document.getElementById("liveLabel"),
+      chartTitle: document.getElementById("chartTitle"),
       scorecard: document.getElementById("finalScorecard"),
       startBtn: document.getElementById("startBtn"),
       restartBtn: document.getElementById("restartBtn"),
@@ -169,6 +170,7 @@
       elements.confidenceReason.textContent = `Confidence factors: ${msg.confidence_reason || "--"}`;
       if (msg.metric_scope === "live_estimate") {
         elements.liveLabel.textContent = "Live stream: Estimated/Stabilizing";
+        elements.chartTitle.textContent = "Filtered Pulse (Last 3 Seconds)";
       }
       applyConfidenceTheme(msg.confidence_label || "Low");
 
@@ -204,6 +206,15 @@
 
     function showSummary(report) {
       const m = report.final_metrics || {};
+
+      // Present final validated metrics in the same primary cards/fields used for live updates.
+      setMetrics({ ...m, metric_scope: "final_validated" });
+      elements.liveLabel.textContent = "Final report: Validated";
+      elements.state.textContent = "COMPLETE";
+      elements.prompt.textContent = "Session completed. Final validated metrics shown.";
+      elements.progress.style.width = "100%";
+      elements.progressText.textContent = "Session time: 60.0s / 60.0s";
+      elements.chartTitle.textContent = "Filtered Pulse (Full Session)";
 
       if (Array.isArray(m.pulse_full) && m.pulse_full.length > 0) {
         chart.data.labels = m.pulse_full.map((_, i) => i);
@@ -246,6 +257,7 @@
       elements.prompt.textContent = "Connecting to backend...";
       elements.state.textContent = "PREPARE";
       elements.liveLabel.textContent = "Live stream: Estimated/Stabilizing";
+      elements.chartTitle.textContent = "Filtered Pulse (Last 3 Seconds)";
       chart.data.labels = [];
       chart.data.datasets[0].data = [];
       chart.update();
